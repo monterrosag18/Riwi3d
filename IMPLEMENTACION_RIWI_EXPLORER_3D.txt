@@ -1,0 +1,503 @@
+RIWI EXPLORER 3D - INFORME DE IMPLEMENTACION
+================================================
+
+1. OBJETIVO DEL PROYECTO
+------------------------
+
+Riwi Explorer 3D es un demo web 3D independiente inspirado en Riwi Medellin.
+
+La idea es que una persona pueda entrar al navegador y recorrer una reconstruccion modular del espacio: recepcion, ingreso, labs, coworking, sala de charla, TV interactivo y puntos de informacion.
+
+El proyecto se construyo desde cero, separado de Riwi Nexus, para que pueda vivir en un repositorio GitHub independiente.
+
+
+2. TECNOLOGIAS USADAS
+---------------------
+
+Frontend:
+- Next.js 15
+- React 19
+- CSS global
+
+3D:
+- Three.js
+- React Three Fiber
+- Drei
+
+Estado:
+- Zustand
+
+Iconos:
+- Lucide React
+
+Gestion:
+- npm
+- Git
+
+La razon de usar React Three Fiber es que permite construir una escena Three.js usando componentes React. Esto facilita separar el mundo 3D en piezas modulares y mantener la logica organizada.
+
+
+3. COMO ESTA CREADO EL PROYECTO
+-------------------------------
+
+La app esta estructurada como una aplicacion Next.js con App Router.
+
+La escena 3D no se renderiza en servidor. Se usa un wrapper cliente para cargar el componente principal dinamicamente, porque React Three Fiber necesita APIs del navegador como WebGL.
+
+Flujo de entrada:
+
+1. src/app/page.jsx
+   Renderiza ExplorerClient.
+
+2. src/components/ExplorerClient.jsx
+   Hace import dinamico de RiwiExplorer con ssr:false.
+
+3. src/components/RiwiExplorer.jsx
+   Monta el Canvas de React Three Fiber, la UI, los controles, el panel del tour, el mini reto y el panel de TV.
+
+4. src/components/scene/Scene.jsx
+   Construye la escena, controla avatar, camara, hotspots y luces.
+
+5. src/components/scene/WorldParts.jsx
+   Contiene los componentes 3D reutilizables: piso, recepcion, logo, labs, plantas, avatar, torniquetes, TV, coworking, sala de charla, etc.
+
+6. src/lib/tour.js
+   Define las zonas del recorrido y los pasos del mini reto.
+
+7. src/lib/useExplorerStore.js
+   Maneja estado global con Zustand: punto activo, puntos visitados, modo de camara, rotacion de camara y distancia de camara.
+
+
+4. ESTRUCTURA DE CARPETAS
+-------------------------
+
+riwi-explorer-3d/
+  public/
+    Carpeta publica para futuros assets.
+
+  src/app/
+    layout.jsx:
+      Layout principal de Next.js.
+
+    page.jsx:
+      Pagina inicial.
+
+    globals.css:
+      Estilos globales, HUD, paneles, controles y responsive.
+
+  src/components/
+    ExplorerClient.jsx:
+      Carga dinamica del demo cliente.
+
+    RiwiExplorer.jsx:
+      Componente principal visible para el usuario.
+
+    scene/
+      Scene.jsx:
+        Motor de escena, movimiento, camara y hotspots.
+
+      WorldParts.jsx:
+        Componentes 3D del mundo.
+
+  src/lib/
+    tour.js:
+      Datos del recorrido.
+
+    useExplorerStore.js:
+      Store global.
+
+  package.json:
+    Dependencias y scripts.
+
+  README.md:
+    Guia de uso.
+
+  IMPLEMENTACION_RIWI_EXPLORER_3D.txt:
+    Este documento.
+
+
+5. LOGICA DEL RECORRIDO
+-----------------------
+
+El tour se maneja con una lista de zonas en src/lib/tour.js.
+
+Cada zona tiene:
+- id
+- title
+- zone
+- position
+- copy
+
+Ejemplo conceptual:
+
+{
+  id: "reception",
+  title: "Recepcion Riwi",
+  zone: "Recepcion",
+  position: [-3.8, 1.25, -2.2],
+  copy: "Texto que se muestra en el panel..."
+}
+
+Scene.jsx convierte esas posiciones a vectores THREE.Vector3. En cada frame se calcula cual hotspot esta mas cerca del avatar. Si el avatar se acerca lo suficiente, el punto activo cambia automaticamente y se marca como visitado.
+
+Esto permite que el recorrido se sienta interactivo sin obligar al usuario a hacer click.
+
+
+6. MINI RETO
+------------
+
+El mini reto usa challengeSteps en src/lib/tour.js.
+
+Actualmente pide visitar:
+- recepcion
+- ingreso
+- labs
+- sala de charla
+- coworking
+
+Cuando el usuario se acerca a los hotspots correspondientes, esos ids se agregan a visited en Zustand. Luego la UI compara visited contra challengeSteps y marca cada paso como completado.
+
+Cuando se completan todos, se muestra una invitacion final:
+
+"Ven a Riwi Medellin, aprende codigo y cambia tu mundo."
+
+
+7. LOGICA DEL AVATAR
+--------------------
+
+El avatar es procedural. No usa modelo externo todavia.
+
+Partes:
+- cuerpo con capsuleGeometry
+- cabeza con sphereGeometry
+- cabello con media esfera
+- ojos con esferas pequenas
+- boca con caja pequena
+- brazos con capsulas
+- piernas con capsulas
+- base/sombra
+
+La animacion de caminar se hace en WorldParts.jsx dentro del componente Avatar usando useFrame.
+
+En cada frame:
+- Se revisa groupRef.current.userData.walking.
+- Si el usuario se mueve, se calcula una oscilacion con Math.sin(clock.elapsedTime * 9.5).
+- Brazos y piernas rotan de forma alternada.
+- El cuerpo hace un rebote sutil para simular paso.
+- La cabeza tiene una rotacion minima para no verse rigida.
+
+No es un rig humano real, pero mejora la sensacion de caminata sin necesidad de descargar assets.
+
+
+8. LOGICA DE MOVIMIENTO
+-----------------------
+
+El teclado se define en RiwiExplorer.jsx con KeyboardControls de Drei.
+
+Mapeo:
+- W / ArrowUp: forward
+- S / ArrowDown: backward
+- A / ArrowLeft: left
+- D / ArrowRight: right
+- Q: cameraLeft
+- E: cameraRight
+
+En Scene.jsx, en cada frame:
+
+1. Se leen las teclas actuales.
+2. Se crea un vector de direccion.
+3. Si el vector tiene longitud, se normaliza.
+4. Se rota segun cameraYaw para que el movimiento sea relativo a la camara.
+5. Se suma al avatar usando delta time.
+6. Se limita el avatar dentro de los bordes del mapa.
+7. Se rota el avatar hacia la direccion de movimiento.
+
+Esto permite que caminar sea mas natural: si giras la camara, WASD se adapta a esa vista.
+
+
+9. LOGICA DE CAMARA
+-------------------
+
+La camara se controla desde Zustand con:
+- cameraMode
+- cameraYaw
+- cameraDistance
+
+cameraMode:
+- follow: camara que sigue al avatar
+- overview: vista amplia para ver el mapa
+
+cameraYaw:
+- Angulo horizontal alrededor del avatar.
+- Cambia con Q/E, botones y arrastre sobre el canvas.
+
+cameraDistance:
+- Distancia de la camara al avatar.
+- Cambia con rueda del mouse y botones de zoom.
+
+En Scene.jsx:
+- Si cameraMode es overview, la camara va a una posicion alta y mira el entorno completo.
+- Si cameraMode es follow, la camara calcula un offset circular con Math.sin y Math.cos usando cameraYaw.
+- La distancia se ajusta con cameraDistance.
+- En pantallas verticales se agrega un boost para alejar un poco mas la camara y evitar que el avatar tape todo.
+
+Tambien hay una correccion especial para recepcion:
+- Si el avatar esta cerca de recepcion y la camara se esta yendo hacia el lab, se corrige la posicion para que mire hacia el letrero Riwi y no atraviese visualmente muros.
+
+
+10. CONTROLES DE CAMARA EN UI
+-----------------------------
+
+En la parte inferior se agregaron botones:
+
+- Vista amplia
+- Ocultar/mostrar paneles
+- Girar izquierda
+- Girar derecha
+- Acercar
+- Alejar
+
+Tambien:
+- Arrastrar sobre el canvas gira la camara.
+- La rueda del mouse controla zoom.
+- Q/E giran la camara.
+
+El boton de ojo permite esconder el HUD para revisar el espacio sin paneles encima.
+
+
+11. TV INTERACTIVO
+------------------
+
+La zona media representa una pantalla/TV dentro del espacio.
+
+En RiwiExplorer.jsx:
+- Hay un estado mediaUrl.
+- Hay un estado isPlaying.
+- El input permite pegar un enlace.
+- El boton Play activa el iframe.
+
+La funcion toEmbedUrl convierte:
+- youtube.com/watch?v=ID
+- youtube.com/shorts/ID
+- youtu.be/ID
+
+En formato:
+- youtube.com/embed/ID
+
+El enlace precargado actual es:
+https://youtube.com/shorts/JdbwLW88nC8?si=RWIAvud45zHufy3a
+
+Esto permite que el short se reproduzca como contenido embebido cuando el usuario se acerca al punto TV y presiona Play.
+
+
+12. ESCENA 3D Y COMPONENTES
+---------------------------
+
+WorldParts.jsx contiene componentes modulares.
+
+Floor:
+- Piso extendido
+- Grid visual
+- Paredes laterales
+- Pared trasera
+- Vigas y tuberias superiores
+- Camino central
+
+ReceptionDesk:
+- Mostrador oscuro
+- Cubierta de madera
+- Formas tipo chevron inspiradas en Riwi
+- Label de recepcion
+- Computador de recepcion
+
+RiwiLogoWall:
+- Pared principal
+- Logo Riwi con capas de texto
+- Halo luminoso
+- Colores tipo neon
+- Texto "Be a coder, change your world"
+- Resaltado de "change"
+- Plantas superiores y enredaderas
+- Luces puntuales moradas, verdes y amarillas
+
+Turnstiles:
+- Torniquetes metalicos
+- Barras
+- Luces azules/verdes
+
+ComputerLab:
+- Mesa larga
+- Computadores
+- Torres
+- Teclados
+- Sillas perforadas
+- Pared azul
+- Vidrio con franja Riwi
+
+TrainingStudio:
+- Sala de charla
+- Sillas de audiencia
+- Pantalla/pizarra
+- Figuras de speaker
+
+CoworkingLounge:
+- Mesa compartida
+- Laptops
+- Sillas
+- Banca
+- Plantas
+
+MediaWall:
+- Pantalla TV fisica dentro del espacio
+- Texto Riwi Medellin
+- Mensaje de marca
+- Luz propia
+
+Plants:
+- Plantas procedurales con hojas
+- Enredaderas colgantes
+
+Avatar:
+- Personaje procedural animado
+
+
+13. POR QUE SE USO GEOMETRIA PROCEDURAL
+---------------------------------------
+
+Se eligio geometria procedural porque:
+
+- No depende de descargas externas.
+- Evita problemas de licencias en esta primera etapa.
+- Mantiene el proyecto liviano.
+- Permite construir rapido una version funcional.
+- Facilita modificar proporciones y zonas desde codigo.
+
+La desventaja es que el realismo tiene limite. Para una version de calidad mas alta, lo ideal es usar modelos GLB optimizados.
+
+
+14. SIGUIENTE SALTO DE CALIDAD RECOMENDADO
+------------------------------------------
+
+Para una version mas realista:
+
+1. Usar un avatar GLB con rig y animaciones.
+   Opciones:
+   - Ready Player Me
+   - Mixamo
+   - modelos CC0 o con licencia permitida
+
+2. Reemplazar plantas por modelos GLB reales.
+
+3. Reemplazar sillas, computadores y torniquetes por modelos mas detallados.
+
+4. Agregar texturas PBR:
+   - concreto
+   - madera
+   - piso reflectivo
+   - metal
+   - vidrio
+
+5. Agregar postprocesado:
+   - bloom suave para neon
+   - ambient occlusion
+   - color grading
+
+6. Separar WorldParts.jsx en archivos mas pequenos:
+   - Reception.jsx
+   - Labs.jsx
+   - Avatar.jsx
+   - MediaZone.jsx
+   - SharedObjects.jsx
+
+7. Agregar minimapa o ruta guiada.
+
+
+15. COMO ARRANCAR EL PROYECTO
+-----------------------------
+
+Instalar dependencias:
+
+npm install
+
+Levantar desarrollo:
+
+npm run dev
+
+Abrir:
+
+http://127.0.0.1:3000
+
+Compilar:
+
+npm run build
+
+Ejecutar produccion:
+
+npm run start
+
+
+16. NOTAS DE AISLAMIENTO
+------------------------
+
+Este proyecto fue creado como carpeta independiente:
+
+riwi-explorer-3d
+
+No modifica ni depende de:
+
+riwi-nexus
+
+La intencion es que este contenido se suba al repositorio:
+
+https://github.com/monterrosag18/Riwi3d.git
+
+
+17. ESTADO ACTUAL DE CALIDAD
+----------------------------
+
+Funciona:
+- Navegacion
+- Hotspots
+- Mini reto
+- Camara girable
+- Zoom
+- Vista limpia
+- TV interactivo
+- Build de Next
+- Recorrido extendido
+
+Pendiente para produccion visual:
+- Avatar GLB real
+- Modelos 3D reales
+- Texturas PBR
+- Optimizacion de archivos GLB
+- Mejor collision system
+- Mejor responsive para HUD segun orientacion
+
+
+18. COMANDOS UTILES
+-------------------
+
+Instalar:
+npm install
+
+Desarrollo:
+npm run dev
+
+Build:
+npm run build
+
+Produccion:
+npm run start
+
+Ver estado git:
+git status
+
+Agregar remoto:
+git remote add origin https://github.com/monterrosag18/Riwi3d.git
+
+Subir:
+git push -u origin main
+
+
+FIN DEL INFORME
